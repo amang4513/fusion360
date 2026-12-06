@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Fusion 360 Tutorial Viewer</title>
+  <style>
+    :root {
+      --sidebar-width: 320px;
+      --bg-color: #1a1a1a;
+      --panel-bg: #2d2d2d;
+      --text-color: #e0e0e0;
+      --accent-color: #007acc;
+      --active-color: #0e639c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+    }
+
+    /* --- Sidebar Styles --- */
+    #sidebar {
+      width: var(--sidebar-width);
+      height: 100vh;
+      background-color: var(--panel-bg);
+      border-right: 1px solid #404040;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.3s ease;
+      z-index: 100;
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+
+    #sidebar.hidden {
+      transform: translateX(-100%);
+    }
+
+    @media (min-width: 769px) {
+      #sidebar {
+        position: relative;
+      }
+      #sidebar.hidden {
+        margin-left: calc(-1 * var(--sidebar-width));
+        transform: none;
+      }
+    }
+
+    .sidebar-header {
+      padding: 15px;
+      background-color: #252526;
+      border-bottom: 1px solid #404040;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .sidebar-header h2 {
+      font-size: 1rem;
+      color: #fff;
+    }
+
+    .sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+    }
+
+    .folder-group {
+      margin-bottom: 8px;
+    }
+
+    .folder-title {
+      font-weight: bold;
+      padding: 8px 10px;
+      background-color: #333333;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      user-select: none;
+    }
+
+    .folder-title:hover {
+      background-color: #3e3e42;
+    }
+
+    .folder-icon {
+      margin-right: 6px;
+    }
+
+    .file-list {
+      list-style: none;
+      padding-left: 12px;
+      display: none;
+    }
+
+    .file-list.open {
+      display: block;
+    }
+
+    .file-item {
+      padding: 6px 10px;
+      margin: 2px 0;
+      font-size: 0.82rem;
+      cursor: pointer;
+      border-radius: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #cccccc;
+    }
+
+    .file-item:hover {
+      background-color: #37373d;
+      color: #fff;
+    }
+
+    .file-item.active {
+      background-color: var(--active-color);
+      color: #ffffff;
+      font-weight: bold;
+    }
+
+    /* --- Main Content / Viewer --- */
+    #main-content {
+      flex: 1;
+      height: 100vh;
+      position: relative;
+      background-color: #121212;
+      overflow: hidden;
+    }
+
+    /* Controls Bar */
+    .controls-bar {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      z-index: 50;
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      background: rgba(45, 45, 45, 0.85);
+      border: 1px solid #555;
+      color: white;
+      padding: 8px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      font-weight: bold;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: var(--accent-color);
+    }
+
+    /* Gallery Container for Vertical Snap Scrolling */
+    #gallery-container {
+      width: 100%;
+      height: 100%;
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+    }
+
+    .image-wrapper {
+      width: 100%;
+      height: 100vh;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .image-wrapper img {
+      max-height: 100%;
+      max-width: 100%;
+      object-fit: contain;
+      transform-origin: center center;
+      transition: transform 0.1s ease-out;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .image-wrapper img:active {
+      cursor: grabbing;
+    }
+
+    /* Label overlay */
+    .img-title {
+      position: absolute;
+      bottom: 15px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.75);
+      padding: 6px 16px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      pointer-events: none;
+      color: #fff;
+      text-align: center;
+      max-width: 90%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+    <div class="sidebar-header">
+      <h2>Daftar Materi Fusion 360</h2>
+      <button class="btn" id="close-sidebar-btn" onclick="toggleSidebar()">✕</button>
+    </div>
+    <div class="sidebar-content" id="sidebar-tree">
+      <!-- Menu item di-generate via JavaScript -->
+    </div>
+  </div>
+
+  <!-- MAIN VIEWER AREA -->
+  <div id="main-content">
+    <div class="controls-bar">
+      <button class="btn" onclick="toggleSidebar()">☰ Menu</button>
+      <button class="btn" onclick="zoomIn()">+</button>
+      <button class="btn" onclick="zoomOut()">-</button>
+      <button class="btn" onclick="resetZoom()">Reset</button>
+    </div>
+
+    <!-- Gallery Viewport -->
+    <div id="gallery-container">
+      <!-- Gambar dimasukkan via JS -->
+    </div>
+  </div>
+
+  <script>
+    // Data Struktur Gambar sesuai isi folder D:\01. Technical Design Dept\...
+    const galleryData = [
+      {
+        folderPath: "",
+        folderName: "Utama / Dasar",
+        files: [
+          "0.Sampul fusion 360.webp", "1. Mengenal Fusion 360.webp", "10. Instalasi Fusion 360.webp",
+          "2. Area kerja Fusion 360.webp", "3. Aplication Bar.webp", "4. Status Bar.webp",
+          "5. Navigation Bar.webp", "6. Preferences.webp", "7. Sketch Palette.webp",
+          "8.Timeline.webp", "9. Browser.webp"
+        ]
+      },
+      {
+        folderPath: "1. Created Sketch",
+        folderName: "1. Created Sketch",
+        files: [
+          "1. Line.webp", "2. Rectangle.webp", "3. Circle.webp", "4. Arc.webp", "5. Polygon.webp",
+          "6. Ellipse.webp", "7. Slot.webp", "8. Spline.webp", "9. Conic curve.webp", "10. Point.webp",
+          "11. Text.webp", "12. Mirror.webp", "13. Circular patern.webp", "14. Rectangle patern.webp",
+          "15. Project.webp", "16. intersect.webp", "17. Spun Profile.webp", "18. 3D Geometry.webp",
+          "19. Project to Surface.webp", "20. Intersection Curve.webp", "21. Isoparametric Curve.webp",
+          "22. Sketch Dimension.webp", "23. fillet.webp", "24. Champer.webp", "25. Blend Curve.webp",
+          "26. Offset.webp", "27. Extend.webp", "28. Break.webp", "29. sketch scale.webp",
+          "30. move, Copy.webp", "31. Fx Change Parameters.webp"
+        ]
+      },
+      {
+        folderPath: "1. Created Sketch/Constraints",
+        folderName: "└─ Constraints",
+        files: [
+          "1. Constraints Horisontal&Vertical.webp", "2. Constraints Coincident.webp", "3. Constraints Tangent.webp",
+          "4. Constraints Equal.webp", "5. Constraints Parallel.webp", "6. Constraints Perpendicular.webp",
+          "7. Constraints Fix&UnFix.webp", "8. Constraints MidPoint.webp", "9. Constraints Concentric.webp",
+          "10. Constraints Collinear.webp", "11. Constraints Symmetry.webp", "12. Constraints Curvature.webp",
+          "13. Constraints Polygon.webp"
+        ]
+      },
+      {
+        folderPath: "1. Created Sketch/Select",
+        folderName: "└─ Select",
+        files: [
+          "1. Select.webp", "2. Window Selection.webp", "3. Paint Selection.webp", "4. Select by Name.webp",
+          "5. Select by Boundary.webp", "6. Select by Size.webp", "7. Select Priority.webp",
+          "8. Select Filters.webp", "9. SELECT Component Drag.webp",
+          "10. Selection priority Body, Face, edge, Component.webp", "11. Selection Filters.webp"
+        ]
+      },
+      {
+        folderPath: "2. Membuat 3D Solid",
+        folderName: "2. Membuat 3D Solid",
+        files: [
+          "1. Extrude.webp", "2. Revolved.webp", "3. Sweep.webp", "4. loft.webp", "5. Rib.webp",
+          "6. Web.webp", "7. Emboss.webp", "8. Hole.webp", "9. Thread.webp", "10. Box.webp",
+          "11. Cylinder.webp", "12. Sphere.webp", "13. Torus.webp", "14. Coil.webp", "15. Pipe.webp",
+          "16. Spur Gear.webp", "17. Bounding Solid.webp", "18. Pattern Rectangular.webp",
+          "19. Pattern Circular.webp", "20. Pattern on path.webp", "21. Mirror.webp", "22. Thicken.webp",
+          "23. Boundary Fill.webp", "24. Base Feature.webp", "25. PCB.webp", "26. Joint Origin.webp",
+          "27. linked pcb.webp", "28. Derived PCB.webp", "29. unlinked PCB.webp"
+        ]
+      },
+      {
+        folderPath: "3. Modikasi 3D Solid",
+        folderName: "3. Modikasi 3D Solid",
+        files: [
+          "1. Preess Full.webp", "2. Fillet.webp", "3. Champer.webp", "4. Shell.webp", "5. Draft.webp",
+          "6. Scale.webp", "7. Combine.webp", "8. Offset Face.webp", "9. Replace Face.webp",
+          "10. Split Face.webp", "11. Split Body.webp", "12. Sillhouette Split.webp", "13. Move&copy.webp",
+          "14. Align.webp", "15. Deleted dan Remove.webp", "16. Arangge1.webp", "17. Arangge2.webp",
+          "18. Simplify remove feature.webp", "19. Simplify replace primitives.webp",
+          "20. Volumetric Lattice.webp", "21. Physical Material.webp", "22. Appereance.webp",
+          "23. Managed Materials.webp", "24. Change parameters.webp", "25. Computed All.webp",
+          "Bill Of Materials.webp"
+        ]
+      },
+      {
+        folderPath: "4. Assemble",
+        folderName: "4. Assemble",
+        files: [
+          "1. Insert Component.webp", "2. New Component.webp", "3. Duplicat With Joints.webp",
+          "4. Constraint Components.webp", "5. Align Constraint.webp", "6. Angle Constraint.webp",
+          "7. Center Constraint.webp", "8. Tangent Constraint.webp", "9. Joint.webp", "10. As-Build Joint.webp",
+          "20. Joint Origin.webp", "21. Rigid Group.webp", "22. Drive Joints.webp", "23. Motion Link.webp",
+          "24. Motion Study.webp", "25. Enable Contact sets.webp", "26. Enable All Contact.webp"
+        ]
+      },
+      {
+        folderPath: "5. Configure",
+        folderName: "5. Configure",
+        files: ["1. Configure.webp", "2. Display Configure Table.webp", "3. Created Configuration Rules.webp"]
+      },
+      {
+        folderPath: "6. Construction",
+        folderName: "6. Construction",
+        files: [
+          "1. Construt user Coordinate System UCS.webp", "2. Offset Plane.webp", "3. Plane Angle.webp",
+          "4. Perpendicular Plane 1.webp", "5. Perpendicular Plane 2.webp", "6. Mid Plane.webp",
+          "7. Plane through two edges.webp", "8. Plane through Three Points.webp", "9. Construt Plane Along Path.webp",
+          "10. Axis Through Cylinder,Cone,Torus.webp", "11. Axis Perpendicular To Face.webp",
+          "12. Axis Through Two Planes.webp", "13 Axis Through Two Points.webp", "14. Axis Through Edge.webp",
+          "15. Point At Vertex.webp", "16. Point Through Two Edges.webp", "17. Point Through Three planes.webp",
+          "18. Point At Center of Circle,Sphere,Torus.webp", "19. Point At Edge And Plane.webp", "20. Point Along Path.webp"
+        ]
+      },
+      {
+        folderPath: "7. Inspect",
+        folderName: "7. Inspect",
+        files: [
+          "1. Measure.webp", "2. Interference.webp", "3. Section Analysis.webp", "4. Curvature Comb Analysis.webp",
+          "5. Curvature Map Analysis.webp", "6. Draft Analysis.webp", "7. Environment Map Analysis.webp",
+          "8. Isocurve Analysis.webp", "9. Zebra Analysis.webp", "10. Accessibility Analysis.webp",
+          "11. Center of masss.webp", "12. Minimun Radius Analysis.webp", "13. Fastener Stack Analysis.webp",
+          "14. Find Similar Components.webp", "15. Navigator.webp", "16. Display Component Colors.webp",
+          "17. Display Mesh face Groups.webp", "18. History.webp"
+        ]
+      },
+      {
+        folderPath: "8. Insert",
+        folderName: "8. Insert",
+        files: [
+          "1. Decal.webp", "2. Canvas.webp", "3. Insert SVG.webp", "4. Insert DXF.webp", "5. Insert Mesh.webp",
+          "6. Insert Component.webp", "7. Insert Fastener.webp", "8. insert Derived.webp",
+          "9. insert McMaster-carr Component.webp", "10. insert a-manufacturer Part.webp"
+        ]
+      },
+      {
+        folderPath: "9. Created Surface",
+        folderName: "9. Created Surface",
+        files: [
+          "1. Surface Extrude.webp", "2. Surface Revolve.webp", "3. Surface Sweep.webp", "4. Surface loft.webp",
+          "5. Surface Patch.webp", "6. Surface Ruled.webp", "7. Surface Offset.webp", "8. Surface Thicken.webp",
+          "9. Surface Boundary fill.webp", "10. Surface join Origin.webp", "11. Surface Trim.webp",
+          "12. Surface UnTrim.webp", "13. Surface Extend.webp", "14. Surface Stitch.webp",
+          "15. Surface Reverse Normal.webp", "16. Surface Scale.webp", "17. Surface Split Face.webp", "18. Surface Split Body.webp"
+        ]
+      },
+      {
+        folderPath: "10. Created Mesh",
+        folderName: "10. Created Mesh",
+        files: [
+          "1. Insert Mesh.webp", "2. Mesh Tesselatte.webp", "3. Created Mesh Selection Sketch.webp",
+          "4. Created Base Mesh Feature.webp", "5. Mesh repair.webp", "6. Mesh Generated Face Group.webp",
+          "7. Mesh Combine Face Group.webp", "8. Mesh Direct Edit.webp", "9. Mesh Remesh.webp",
+          "10. Mesh Reduce.webp", "11. Mesh Plane Cut.webp", "12. Mesh Shell.webp", "13. Mesh Combine 1.webp",
+          "14. Mesh Combine 2.webp", "15. Mesh Smooth.webp", "16. Mesh Reverse Normal.webp",
+          "17. Mesh Seperate.webp", "18. Scale Mesh.webp", "19. Convert Mesh.webp"
+        ]
+      },
+      {
+        folderPath: "11. Created Form",
+        folderName: "11. Created Form",
+        files: [
+          "1. form Box.webp", "2. Form Plane.webp", "3. Form Cylinder.webp", "4. Form Quadball.webp",
+          "5. Edit Form.webp", "6. Edit by curve.webp", "7. Insert Edge.webp", "8. Form SubDivide.webp",
+          "9. SubDivide.webp", "10. Insert point.webp", "11. Merge Edge.webp", "12. Form Bridge.webp",
+          "13. Form Fill Hole.webp", "15. Form Weld and practice.webp", "16. UnWeld And Edge.webp",
+          "17. Form Crease.webp", "18. Form UnCrease.webp", "19. Form Bevel Edge.webp", "20. Form Slide Edge.webp",
+          "21. Form Smooth.webp", "22. Form Cylindrify.webp", "23. Form pull.webp", "24. Form Flatten.webp",
+          "25. Form Straighten.webp", "26. Form Match.webp", "27. Form Interpolated.webp", "28. Form Thicken.webp",
+          "29. Form Freeze1.webp", "30. Form Freeze2.webp", "31. Form Mirror.webp", "32. Form Circular internal.webp",
+          "33. Form Clear Symmetry.webp", "34. Form Isolated Symmetry.webp"
+        ]
+      },
+      {
+        folderPath: "11. Created Form/Utilities Form",
+        folderName: "└─ Utilities Form",
+        files: [
+          "1. Form Display Mode.webp", "2. Form Repair Body.webp", "3. Make Uniform.webp", "4. Form Convert.webp",
+          "5. Enable Bettert Performance.webp", "6. Form Enable Insert T-Spline.webp"
+        ]
+      },
+      {
+        folderPath: "12. Created Sheet Metal",
+        folderName: "12. Created Sheet Metal",
+        files: [
+          "1. Created Flange.webp", "2. Created Hem.webp", "3. Created lofted Flange.webp", "4. Created Fold.webp",
+          "5. Created Convert to Sheet Metal.webp", "6. Created Derived.webp", "7. Modify Unfold.webp",
+          "8. Modify SHEET METAL.webp", "9. Modify Corner Closure.webp", "10. Modify Joint By.webp",
+          "11. Modify Rip.webp", "12. Modify Sheet Metal Fillet.webp", "13. Modify Sheet Metal Champer.webp"
+        ]
+      },
+      {
+        folderPath: "13. Plastic",
+        folderName: "13. Plastic",
+        files: [
+          "1. Created Boss.webp", "2. Created Snap Fit.webp", "3. Created Lip.webp",
+          "4. Plastic Setup Assign Plastic Rule.webp", "5. Plastic Setup Manage Plastic Rule.webp"
+        ]
+      },
+      {
+        folderPath: "14. Manage",
+        folderName: "14. Manage",
+        files: [
+          "1. Manage Assign item Number.webp", "2. Manage Release Quick Release.webp",
+          "3. Manage Release Release with change.webp", "4. Manage BOM.webp",
+          "5. Process Management DashBoard.webp", "6. Process Management Details.webp",
+          "7. Process Management Change orders.webp"
+        ]
+      },
+      {
+        folderPath: "15. Utilities",
+        folderName: "15. Utilities",
+        files: [
+          "1. UTILITIES Make 3D Print.webp", "2. UTILITIES Nest Preparation.webp",
+          "3. UTILITIES ADD-ins Script and Add-ins.webp", "4. UTILITIES Design and Make marketplace.webp",
+          "5. UTILITIES Compute All.webp", "6. UTILIY manage materials.webp", "7. UTILIY manage Threads libarary.webp"
+        ]
+      }
+    ];
+
+    const sidebarTree = document.getElementById('sidebar-tree');
+    const galleryContainer = document.getElementById('gallery-container');
+    let allImageElements = {};
+
+    // Helper untuk encode URI Path dengan aman
+    function buildImgSrc(folderPath, fileName) {
+      if (!folderPath) {
+        return encodeURIComponent(fileName);
+      }
+      const parts = folderPath.split('/');
+      parts.push(fileName);
+      return parts.map(p => encodeURIComponent(p)).join('/');
+    }
+
+    function sanitizeId(str) {
+      return str.replace(/[^a-zA-Z0-9]/g, '_');
+    }
+
+    // Render Navigation Sidebar & Gallery
+    function renderApp() {
+      galleryData.forEach((group, groupIdx) => {
+        const folderDiv = document.createElement('div');
+        folderDiv.className = 'folder-group';
+        
+        const folderTitle = document.createElement('div');
+        folderTitle.className = 'folder-title';
+        folderTitle.innerHTML = `<span>📂 ${group.folderName}</span> <span>❯</span>`;
+        folderTitle.onclick = () => {
+          const list = folderDiv.querySelector('.file-list');
+          list.classList.toggle('open');
+        };
+
+        const fileList = document.createElement('ul');
+        fileList.className = 'file-list';
+        if (groupIdx === 0) fileList.classList.add('open');
+
+        group.files.forEach(fileName => {
+          const fullPath = group.folderPath ? `${group.folderPath}/${fileName}` : fileName;
+          const fileId = sanitizeId(fullPath);
+          
+          // Add to Sidebar
+          const li = document.createElement('li');
+          li.className = 'file-item';
+          li.innerText = fileName.replace('.webp', '');
+          li.onclick = () => scrollToImage(fileId);
+          fileList.appendChild(li);
+
+          // Render Image to Viewer
+          const imgWrapper = document.createElement('div');
+          imgWrapper.className = 'image-wrapper';
+          imgWrapper.id = `wrapper-${fileId}`;
+
+          const img = document.createElement('img');
+          img.src = buildImgSrc(group.folderPath, fileName);
+          img.alt = fileName;
+          img.loading = "lazy";
+          img.dataset.id = fileId;
+
+          const title = document.createElement('div');
+          title.className = 'img-title';
+          title.innerText = fullPath;
+
+          imgWrapper.appendChild(img);
+          imgWrapper.appendChild(title);
+          galleryContainer.appendChild(imgWrapper);
+
+          // Save State Reference for Zoom & Pan
+          allImageElements[fileId] = {
+            element: img,
+            scale: 1,
+            pointX: 0,
+            pointY: 0,
+            start: { x: 0, y: 0 },
+            isPanning: false
+          };
+
+          setupZoomPan(img, fileId);
+        });
+
+        folderDiv.appendChild(folderTitle);
+        folderDiv.appendChild(fileList);
+        sidebarTree.appendChild(folderDiv);
+      });
+    }
+
+    // Toggle Sidebar
+    function toggleSidebar() {
+      document.getElementById('sidebar').classList.toggle('hidden');
+    }
+
+    // Scroll Ke Gambar Pilihan
+    function scrollToImage(fileId) {
+      const target = document.getElementById(`wrapper-${fileId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth' });
+        if (window.innerWidth <= 768) {
+          document.getElementById('sidebar').classList.add('hidden');
+        }
+      }
+    }
+
+    // Active Item Marker pada Sidebar saat Scroll
+    let currentActiveId = null;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const img = entry.target.querySelector('img');
+          if (img) {
+            currentActiveId = img.dataset.id;
+            updateActiveSidebarItem(currentActiveId);
+          }
+        }
+      });
+    }, { threshold: 0.6 });
+
+    function updateActiveSidebarItem(id) {
+      document.querySelectorAll('.file-item').forEach(item => item.classList.remove('active'));
+      const activeImg = allImageElements[id]?.element;
+      if (activeImg) {
+        const altName = activeImg.alt.replace('.webp', '');
+        document.querySelectorAll('.file-item').forEach(li => {
+          if (li.innerText === altName) li.classList.add('active');
+        });
+      }
+    }
+
+    // Zoom & Pan Functions
+    function setTransform(imgObj) {
+      imgObj.element.style.transform = `translate(${imgObj.pointX}px, ${imgObj.pointY}px) scale(${imgObj.scale})`;
+    }
+
+    function zoomIn() {
+      if (!currentActiveId) return;
+      const imgObj = allImageElements[currentActiveId];
+      imgObj.scale = Math.min(imgObj.scale + 0.3, 5);
+      setTransform(imgObj);
+    }
+
+    function zoomOut() {
+      if (!currentActiveId) return;
+      const imgObj = allImageElements[currentActiveId];
+      imgObj.scale = Math.max(imgObj.scale - 0.3, 1);
+      if(imgObj.scale === 1) {
+        imgObj.pointX = 0;
+        imgObj.pointY = 0;
+      }
+      setTransform(imgObj);
+    }
+
+    function resetZoom() {
+      if (!currentActiveId) return;
+      const imgObj = allImageElements[currentActiveId];
+      imgObj.scale = 1;
+      imgObj.pointX = 0;
+      imgObj.pointY = 0;
+      setTransform(imgObj);
+    }
+
+    function setupZoomPan(img, id) {
+      const imgObj = allImageElements[id];
+
+      // Mouse Wheel Zoom
+      img.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        imgObj.scale = Math.min(Math.max(1, imgObj.scale + delta), 5);
+        if (imgObj.scale === 1) {
+          imgObj.pointX = 0;
+          imgObj.pointY = 0;
+        }
+        setTransform(imgObj);
+      }, { passive: false });
+
+      // Drag / Pan Events
+      img.addEventListener('pointerdown', (e) => {
+        if (imgObj.scale > 1) {
+          imgObj.isPanning = true;
+          imgObj.start = { x: e.clientX - imgObj.pointX, y: e.clientY - imgObj.pointY };
+          img.setPointerCapture(e.pointerId);
+        }
+      });
+
+      img.addEventListener('pointermove', (e) => {
+        if (!imgObj.isPanning) return;
+        imgObj.pointX = e.clientX - imgObj.start.x;
+        imgObj.pointY = e.clientY - imgObj.start.y;
+        setTransform(imgObj);
+      });
+
+      img.addEventListener('pointerup', () => {
+        imgObj.isPanning = false;
+      });
+    }
+
+    // Init Application
+    window.onload = () => {
+      renderApp();
+      document.querySelectorAll('.image-wrapper').forEach(wrapper => observer.observe(wrapper));
+    };
+  </script>
+</body>
+</html>
