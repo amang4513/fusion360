@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
   <title>Fusion 360 Tutorial Viewer</title>
   <style>
     :root {
@@ -180,6 +180,11 @@
       scroll-behavior: smooth;
     }
 
+    #gallery-container.zoomed {
+      scroll-snap-type: none;
+      overflow-y: hidden;
+    }
+
     .image-wrapper {
       width: 100%;
       height: 100vh;
@@ -190,6 +195,7 @@
       justify-content: center;
       position: relative;
       overflow: hidden;
+      touch-action: pan-y;
     }
 
     .image-wrapper img {
@@ -197,8 +203,14 @@
       max-width: 100%;
       object-fit: contain;
       transform-origin: center center;
-      transition: transform 0.1s ease-out;
+      transition: transform 0.08s ease-out;
       cursor: grab;
+      touch-action: pinch-zoom pan-y;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .image-wrapper img.zoomed {
       touch-action: none;
     }
 
@@ -487,7 +499,7 @@
       galleryData.forEach((group, groupIdx) => {
         const folderDiv = document.createElement('div');
         folderDiv.className = 'folder-group';
-        
+
         const folderTitle = document.createElement('div');
         folderTitle.className = 'folder-title';
         folderTitle.innerHTML = `<span>📂 ${group.folderName}</span> <span>❯</span>`;
@@ -503,7 +515,7 @@
         group.files.forEach(fileName => {
           const fullPath = group.folderPath ? `${group.folderPath}/${fileName}` : fileName;
           const fileId = sanitizeId(fullPath);
-          
+
           // Add to Sidebar
           const li = document.createElement('li');
           li.className = 'file-item';
@@ -591,7 +603,17 @@
     }
 
     // Zoom & Pan Functions
-    function setTransform(imgObj) {
+    function applyZoomState(imgObj) {
+      if (imgObj.scale <= 1) {
+        imgObj.scale = 1;
+        imgObj.pointX = 0;
+        imgObj.pointY = 0;
+        imgObj.element.classList.remove('zoomed');
+        galleryContainer.classList.remove('zoomed');
+      } else {
+        imgObj.element.classList.add('zoomed');
+        galleryContainer.classList.add('zoomed');
+      }
       imgObj.element.style.transform = `translate(${imgObj.pointX}px, ${imgObj.pointY}px) scale(${imgObj.scale})`;
     }
 
@@ -599,18 +621,14 @@
       if (!currentActiveId) return;
       const imgObj = allImageElements[currentActiveId];
       imgObj.scale = Math.min(imgObj.scale + 0.3, 5);
-      setTransform(imgObj);
+      applyZoomState(imgObj);
     }
 
     function zoomOut() {
       if (!currentActiveId) return;
       const imgObj = allImageElements[currentActiveId];
       imgObj.scale = Math.max(imgObj.scale - 0.3, 1);
-      if(imgObj.scale === 1) {
-        imgObj.pointX = 0;
-        imgObj.pointY = 0;
-      }
-      setTransform(imgObj);
+      applyZoomState(imgObj);
     }
 
     function resetZoom() {
@@ -619,43 +637,71 @@
       imgObj.scale = 1;
       imgObj.pointX = 0;
       imgObj.pointY = 0;
-      setTransform(imgObj);
+      applyZoomState(imgObj);
     }
 
     function setupZoomPan(img, id) {
       const imgObj = allImageElements[id];
+      const activePointers = new Map();
+      let lastPinchDist = null;
 
-      // Mouse Wheel Zoom
+      // Mouse Wheel Zoom (PC)
       img.addEventListener('wheel', (e) => {
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        const delta = e.deltaY < 0 ? 0.25 : -0.25;
         imgObj.scale = Math.min(Math.max(1, imgObj.scale + delta), 5);
-        if (imgObj.scale === 1) {
-          imgObj.pointX = 0;
-          imgObj.pointY = 0;
-        }
-        setTransform(imgObj);
+        applyZoomState(imgObj);
       }, { passive: false });
 
-      // Drag / Pan Events
+      // Pointer Down: mendukung Pan (1 jari saat zoom > 1) & Pinch (2 jari)
       img.addEventListener('pointerdown', (e) => {
-        if (imgObj.scale > 1) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        img.setPointerCapture(e.pointerId);
+
+        if (activePointers.size === 2) {
+          imgObj.isPanning = false;
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        } else if (activePointers.size === 1 && imgObj.scale > 1) {
           imgObj.isPanning = true;
           imgObj.start = { x: e.clientX - imgObj.pointX, y: e.clientY - imgObj.pointY };
-          img.setPointerCapture(e.pointerId);
         }
       });
 
+      // Pointer Move: menghitung cubitan 2 jari atau geseran gambar
       img.addEventListener('pointermove', (e) => {
-        if (!imgObj.isPanning) return;
-        imgObj.pointX = e.clientX - imgObj.start.x;
-        imgObj.pointY = e.clientY - imgObj.start.y;
-        setTransform(imgObj);
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (lastPinchDist && lastPinchDist > 0) {
+            const ratio = dist / lastPinchDist;
+            imgObj.scale = Math.min(Math.max(1, imgObj.scale * ratio), 5);
+            applyZoomState(imgObj);
+          }
+          lastPinchDist = dist;
+        } else if (imgObj.isPanning && activePointers.size === 1 && imgObj.scale > 1) {
+          imgObj.pointX = e.clientX - imgObj.start.x;
+          imgObj.pointY = e.clientY - imgObj.start.y;
+          applyZoomState(imgObj);
+        }
       });
 
-      img.addEventListener('pointerup', () => {
-        imgObj.isPanning = false;
-      });
+      // Pointer Up / Cancel: bersihkan status pointer
+      function handlePointerRelease(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+        }
+        if (activePointers.size === 0) {
+          imgObj.isPanning = false;
+        }
+      }
+
+      img.addEventListener('pointerup', handlePointerRelease);
+      img.addEventListener('pointercancel', handlePointerRelease);
     }
 
     // Init Application
